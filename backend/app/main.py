@@ -2,6 +2,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from app.core.database import SessionLocal
+from app.modules.catalog.router import router as catalog_router
+from app.modules.scheduling.router import router as scheduling_router
+from app.modules.tenancy.router import router as tenancy_router
+from app.modules.booking.router import router as booking_router
+from app.modules.identity.router import router as identity_router
 
 app = FastAPI(title="MediBook API", version="1.0.0")
 
@@ -11,6 +16,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(tenancy_router)
+app.include_router(catalog_router)
+app.include_router(scheduling_router)
+app.include_router(booking_router)
+app.include_router(identity_router)
 
 
 @app.get("/health")
