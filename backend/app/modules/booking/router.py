@@ -4,13 +4,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db
+from app.core.deps import get_current_user
 from app.models import Appointment, AppointmentEvent, Doctor, Reminder
 from app.modules.booking.schemas import (
     AppointmentCreate, AppointmentOut, AppointmentEventOut,
     RescheduleRequest, CancelRequest,
 )
 
-router = APIRouter(prefix="/api/v1/appointments", tags=["appointments"])
+router = APIRouter(prefix="/api/v1/appointments", tags=["appointments"], dependencies=[Depends(get_current_user)])
 
 # Valid status transitions
 TRANSITIONS = {

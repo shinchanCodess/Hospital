@@ -4,9 +4,10 @@ from sqlalchemy import select
 from pydantic import BaseModel
 from typing import Optional
 from app.core.database import get_db
+from app.core.deps import get_current_user
 from app.models import Hospital, Department
 
-router = APIRouter(prefix="/api/v1", tags=["tenancy"])
+router = APIRouter(prefix="/api/v1", tags=["tenancy"], dependencies=[Depends(get_current_user)])
 
 
 class HospitalCreate(BaseModel):

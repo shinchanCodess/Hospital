@@ -5,9 +5,10 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import date
 from app.core.database import get_db
+from app.core.deps import get_current_user
 from app.models import User, PatientProfile
 
-router = APIRouter(prefix="/api/v1/patients", tags=["patients"])
+router = APIRouter(prefix="/api/v1/patients", tags=["patients"], dependencies=[Depends(get_current_user)])
 
 
 class PatientCreate(BaseModel):

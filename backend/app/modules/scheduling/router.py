@@ -3,10 +3,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from app.core.database import get_db
+from app.core.deps import get_current_user
 from app.models import Doctor, DoctorSchedule, DoctorScheduleOverride, Appointment, HospitalHoliday
 from app.modules.scheduling.schemas import ScheduleSet, OverrideCreate, SlotOut
 
-router = APIRouter(prefix="/api/v1/doctors", tags=["scheduling"])
+router = APIRouter(prefix="/api/v1/doctors", tags=["scheduling"], dependencies=[Depends(get_current_user)])
 
 
 @router.put("/{doctor_id}/schedule", status_code=204)

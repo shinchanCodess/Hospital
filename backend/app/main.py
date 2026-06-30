@@ -7,6 +7,7 @@ from app.modules.scheduling.router import router as scheduling_router
 from app.modules.tenancy.router import router as tenancy_router
 from app.modules.booking.router import router as booking_router
 from app.modules.identity.router import router as identity_router
+from app.modules.identity.auth_router import router as auth_router
 
 app = FastAPI(title="MediBook API", version="1.0.0")
 
@@ -17,6 +18,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
 app.include_router(tenancy_router)
 app.include_router(catalog_router)
 app.include_router(scheduling_router)
