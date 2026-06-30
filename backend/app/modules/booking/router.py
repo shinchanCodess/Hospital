@@ -23,6 +23,7 @@ TRANSITIONS = {
 @router.get("", response_model=list[AppointmentOut])
 async def list_appointments(
     doctor_id: str | None = None,
+    patient_profile_id: str | None = None,
     status: str | None = None,
     from_: str | None = None,
     to: str | None = None,
@@ -31,6 +32,8 @@ async def list_appointments(
     query = select(Appointment)
     if doctor_id:
         query = query.where(Appointment.doctor_id == doctor_id)
+    if patient_profile_id:
+        query = query.where(Appointment.patient_profile_id == patient_profile_id)
     if status:
         query = query.where(Appointment.status == status)
     if from_:

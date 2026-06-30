@@ -57,6 +57,55 @@ async def create_patient(body: PatientCreate, db: AsyncSession = Depends(get_db)
     return PatientOut(user_id=user.id, profile_id=profile.id, full_name=profile.full_name, phone=body.phone)
 
 
+@router.get("")
+async def search_patients(
+    hospital_id: str,
+    phone: Optional[str] = None,
+    name: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Search patients by phone or name (at least one required)."""
+    if not phone and not name:
+        return []
+
+    if phone:
+        user_result = await db.execute(
+            select(User).where(User.phone == phone, User.hospital_id == hospital_id, User.type == "patient")
+        )
+        user = user_result.scalar_one_or_none()
+        if not user:
+            return []
+        user_ids = [user.id]
+    else:
+        # Name search — find all matching users in this hospital
+        user_result = await db.execute(
+            select(User).where(User.hospital_id == hospital_id, User.type == "patient")
+        )
+        user_ids = [u.id for u in user_result.scalars().all()]
+
+    if not user_ids:
+        return []
+
+    profiles_result = await db.execute(
+        select(PatientProfile, User)
+        .join(User, User.id == PatientProfile.primary_user_id)
+        .where(PatientProfile.primary_user_id.in_(user_ids))
+        .where(PatientProfile.full_name.ilike(f"%{name}%") if name else True)
+    )
+    rows = profiles_result.all()
+    return [
+        {
+            "profile_id": p.id,
+            "full_name": p.full_name,
+            "phone": u.phone,
+            "gender": p.gender,
+            "dob": p.dob.isoformat() if p.dob else None,
+            "relation": p.relation_to_user,
+        }
+        for p, u in rows
+    ]
+
+
 @router.get("/{patient_id}")
 async def get_patient(patient_id: str, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(PatientProfile).where(PatientProfile.id == patient_id))
