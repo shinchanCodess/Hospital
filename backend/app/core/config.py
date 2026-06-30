@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     whatsapp_verify_token: str
 
     class Config:
-        env_file = ".env"
+        env_file = ("../.env", ".env")  # works whether run from backend/ or Hospital/
 
 
 settings = Settings()
