@@ -1,13 +1,13 @@
 """
-WhatsApp webhook endpoints.
+Telegram webhook endpoints.
 
-GET  /webhooks/whatsapp  — one-time verification handshake Meta requires
-POST /webhooks/whatsapp  — every incoming message from patients
+POST /webhooks/telegram           — every incoming update from Telegram
+POST /webhooks/telegram/register  — one-time call to register the webhook URL with Telegram
 """
 import logging
-from fastapi import APIRouter, Request, Response, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Request, BackgroundTasks
 
-from app.core.config import settings
+from app.modules.conversation.telegram import answer_callback, register_webhook
 
 logger = logging.getLogger(__name__)
 
@@ -15,106 +15,110 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
 
 # ---------------------------------------------------------------------------
-# GET — Meta webhook verification
+# One-time webhook registration (call this after each deploy)
 # ---------------------------------------------------------------------------
 
-@router.get("/whatsapp")
-async def verify_webhook(request: Request):
+@router.post("/telegram/register")
+async def register(request: Request):
     """
-    Meta calls this once when you paste the webhook URL in the developer console.
-    It sends three query params:
-      hub.mode         = "subscribe"
-      hub.verify_token = whatever you put in WHATSAPP_VERIFY_TOKEN
-      hub.challenge    = a random number Meta wants echoed back
-    """
-    params = request.query_params
-    mode      = params.get("hub.mode")
-    token     = params.get("hub.verify_token")
-    challenge = params.get("hub.challenge")
+    Tells Telegram to send all bot updates to this server.
+    Call once after deploying: POST /webhooks/telegram/register
+    Body: {"url": "https://your-railway-url.railway.app"}
 
-    if mode == "subscribe" and token == settings.whatsapp_verify_token:
-        logger.info("WhatsApp webhook verified successfully")
-        # Return the challenge as plain text — Meta checks it matches
-        return Response(content=challenge, media_type="text/plain")
-
-    logger.warning("Webhook verification failed: bad token or mode")
-    raise HTTPException(status_code=403, detail="Verification failed")
-
-
-# ---------------------------------------------------------------------------
-# POST — incoming messages
-# ---------------------------------------------------------------------------
-
-@router.post("/whatsapp", status_code=200)
-async def receive_message(request: Request, background_tasks: BackgroundTasks):
-    """
-    Meta sends every incoming message here.
-    IMPORTANT: always return 200 immediately — if Meta doesn't get 200 within
-    a few seconds it retries, which causes duplicate processing.
+    You can also call it from the terminal:
+      curl -X POST https://your-app.railway.app/webhooks/telegram/register \
+           -H "Content-Type: application/json" \
+           -d '{"url": "https://your-app.railway.app/webhooks/telegram"}'
     """
     body = await request.json()
+    webhook_url = body.get("url")
+    if not webhook_url:
+        return {"error": "url is required"}
 
-    # Queue the actual processing in the background so we return 200 fast
-    background_tasks.add_task(_process_webhook, body)
+    result = await register_webhook(webhook_url)
+    logger.info("Telegram webhook registered: %s", result)
+    return result
 
-    return {"status": "ok"}
+
+# ---------------------------------------------------------------------------
+# POST — incoming Telegram updates
+# ---------------------------------------------------------------------------
+
+@router.post("/telegram", status_code=200)
+async def receive_update(request: Request, background_tasks: BackgroundTasks):
+    """
+    Telegram delivers every bot update here.
+    Must return 200 quickly — Telegram retries failed deliveries with back-off.
+    """
+    body = await request.json()
+    background_tasks.add_task(_process_update, body)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------
 # Background processing
 # ---------------------------------------------------------------------------
 
-def _extract_message(body: dict) -> dict | None:
+def _extract_update(body: dict) -> dict | None:
     """
-    Pull the first message out of the Meta webhook payload.
-    Returns a normalised dict or None if the payload has no messages
-    (Meta also sends delivery receipts and read events — we ignore those).
+    Normalise a Telegram Update object into a simple dict.
+
+    Handles:
+      message         — user sent a text message
+      callback_query  — user tapped an inline button
     """
-    try:
-        entry   = body["entry"][0]
-        changes = entry["changes"][0]
-        value   = changes["value"]
+    # Text message
+    if "message" in body:
+        msg     = body["message"]
+        chat_id = msg["chat"]["id"]
+        user    = msg.get("from", {})
+        text    = msg.get("text", "")
+        return {
+            "type":       "message",
+            "chat_id":    chat_id,
+            "user_id":    user.get("id"),
+            "username":   user.get("username"),
+            "first_name": user.get("first_name", ""),
+            "text":       text,
+            "callback_query_id": None,
+            "callback_data":     None,
+        }
 
-        # Delivery receipts / read receipts — no "messages" key
-        if "messages" not in value:
-            return None
+    # Button tap (inline keyboard)
+    if "callback_query" in body:
+        cq      = body["callback_query"]
+        chat_id = cq["message"]["chat"]["id"]
+        user    = cq.get("from", {})
+        return {
+            "type":              "callback_query",
+            "chat_id":           chat_id,
+            "user_id":           user.get("id"),
+            "username":          user.get("username"),
+            "first_name":        user.get("first_name", ""),
+            "text":              cq.get("data", ""),   # callback_data string
+            "callback_query_id": cq["id"],
+            "callback_data":     cq.get("data"),
+        }
 
-        msg   = value["messages"][0]
-        phone = msg["from"]          # sender's WhatsApp number (E.164, e.g. "919876543210")
-        msg_id = msg["id"]
-
-        # Plain text message
-        if msg["type"] == "text":
-            return {"phone": phone, "msg_id": msg_id, "type": "text", "text": msg["text"]["body"]}
-
-        # Interactive reply (list selection or button tap)
-        if msg["type"] == "interactive":
-            interactive = msg["interactive"]
-            if interactive["type"] == "list_reply":
-                reply = interactive["list_reply"]
-                return {"phone": phone, "msg_id": msg_id, "type": "list_reply",
-                        "id": reply["id"], "title": reply["title"]}
-            if interactive["type"] == "button_reply":
-                reply = interactive["button_reply"]
-                return {"phone": phone, "msg_id": msg_id, "type": "button_reply",
-                        "id": reply["id"], "title": reply["title"]}
-
-        # Ignore other types (image, audio, location, etc.) for now
-        return {"phone": phone, "msg_id": msg_id, "type": msg["type"], "text": None}
-
-    except (KeyError, IndexError):
-        return None
+    return None  # edited messages, channel posts, etc. — ignore
 
 
-async def _process_webhook(body: dict) -> None:
-    msg = _extract_message(body)
-    if msg is None:
-        return  # delivery receipt or unhandled event
+async def _process_update(body: dict) -> None:
+    update = _extract_update(body)
+    if update is None:
+        return
 
-    phone = msg["phone"]
-    text  = msg.get("text") or msg.get("title") or ""
+    chat_id = update["chat_id"]
+    text    = update["text"] or ""
 
-    logger.info("WA message | from=%s type=%s text=%r", phone, msg["type"], text)
+    logger.info(
+        "TG update | type=%s chat_id=%s text=%r",
+        update["type"], chat_id, text,
+    )
+
+    # Dismiss the loading spinner on button taps
+    if update["type"] == "callback_query" and update["callback_query_id"]:
+        await answer_callback(update["callback_query_id"])
 
     # ── Phase 9 will replace this with the FSM dispatcher ──
     # For now just log so we can confirm messages arrive in Railway logs.

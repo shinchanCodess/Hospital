@@ -8,9 +8,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
 
-    whatsapp_token: str
-    whatsapp_phone_number_id: str
-    whatsapp_verify_token: str
+    telegram_bot_token: str
 
     class Config:
         env_file = ("../.env", ".env")  # works whether run from backend/ or Hospital/
