@@ -8,6 +8,7 @@ import logging
 from fastapi import APIRouter, Request, BackgroundTasks
 
 from app.modules.conversation.telegram import answer_callback, register_webhook
+from app.modules.conversation.fsm import dispatch as fsm_dispatch
 
 logger = logging.getLogger(__name__)
 
@@ -116,9 +117,9 @@ async def _process_update(body: dict) -> None:
         update["type"], chat_id, text,
     )
 
-    # Dismiss the loading spinner on button taps
+    # Dismiss the loading spinner on button taps immediately
     if update["type"] == "callback_query" and update["callback_query_id"]:
         await answer_callback(update["callback_query_id"])
 
-    # ── Phase 9 will replace this with the FSM dispatcher ──
-    # For now just log so we can confirm messages arrive in Railway logs.
+    # Hand off to the FSM
+    await fsm_dispatch(update)
