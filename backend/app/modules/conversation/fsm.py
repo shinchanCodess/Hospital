@@ -133,6 +133,35 @@ async def _go_main_menu(chat_id, user, session, db):
 
 async def _handle_main_menu(chat_id, text, user, session, db):
     if text == "menu_book":
+        profile = await _get_profile(user.id, db)
+        if profile:
+            existing = await db.execute(
+                select(Appointment, Doctor)
+                .join(Doctor, Doctor.id == Appointment.doctor_id)
+                .where(
+                    Appointment.patient_profile_id == profile.id,
+                    Appointment.status.in_(["booked", "checked_in"]),
+                    Appointment.slot_start_at >= datetime.utcnow(),
+                )
+                .order_by(Appointment.slot_start_at)
+                .limit(1)
+            )
+            row = existing.first()
+            if row:
+                appt, doctor = row
+                await send_buttons(
+                    chat_id,
+                    f"⚠️ You already have an upcoming appointment:\n\n"
+                    f"👨‍⚕️ Dr. {doctor.full_name}\n"
+                    f"📅 {appt.slot_start_at.strftime('%A, %d %b %Y')}\n"
+                    f"🕐 {appt.slot_start_at.strftime('%I:%M %p')}\n\n"
+                    f"Please attend or cancel your existing appointment before booking a new one.",
+                    [
+                        {"text": "📋 View my appointments", "data": "menu_myappts"},
+                    ],
+                )
+                await _set_state(session, S_MAIN_MENU, {}, db)
+                return
         await _go_doctor_select(chat_id, user, session, db)
     elif text == "menu_myappts":
         await _go_my_appointments(chat_id, user, session, db)
